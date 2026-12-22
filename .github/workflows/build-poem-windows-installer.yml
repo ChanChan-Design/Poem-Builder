@@ -90,7 +90,7 @@ jobs:
             Start-Sleep -Seconds 30
           }
           if (-not $ready) { throw "Verified Howard runtime release $releaseTag was not published within 20 minutes." }
-          gh release download $releaseTag --repo $env:GITHUB_REPOSITORY --dir $runtimeRoot
+          gh release download $releaseTag --repo ChanChan-Design/Poem --dir $runtimeRoot
           if ($LASTEXITCODE -ne 0) { throw "Could not download verified Howard runtime release assets." }
           foreach ($name in @("tts-server.exe","qwen-tts.exe","test-abi-c.exe","poem-source-provenance.json")) {
             if (-not (Test-Path (Join-Path $runtimeRoot $name))) { throw "Howard runtime artifact is missing $name." }
