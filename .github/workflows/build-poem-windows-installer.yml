@@ -1,0 +1,219 @@
+name: Build POEM Windows Installer (Private Source)
+# Public builder: private source is checked out only during this workflow. No source or model files are committed here.
+
+on:
+  workflow_dispatch:
+    inputs:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: poem-v1-installer-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-windows-installer:
+    name: Build and test Poem v.c.1 installer
+    runs-on: windows-2022
+    timeout-minutes: 180
+    defaults:
+      run:
+        working-directory: source
+
+    steps:
+      - name: Checkout private POEM source
+        uses: actions/checkout@v4
+        with:
+          repository: ChanChan-Design/Poem
+          ref: feature/poem-voice-clone-v1
+          token: ${{ secrets.POEM_PRIVATE_REPO_TOKEN }}
+          path: source
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          architecture: x64
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: source/src/frontend/package-lock.json
+
+      - name: Create pinned backend build environment
+        shell: pwsh
+        run: |
+          py -3.12 -m venv src/backend/.venv
+          $python = "src/backend/.venv/Scripts/python.exe"
+          & $python -m pip install --upgrade pip
+          if ($LASTEXITCODE -ne 0) { throw "pip upgrade failed." }
+          & $python -m pip install -r build/spec/python312-build-environment-freeze.txt
+          if ($LASTEXITCODE -ne 0) { throw "Pinned Python build dependencies failed." }
+
+      - name: Run backend regression tests
+        shell: pwsh
+        working-directory: source/src/backend
+        run: |
+          $python = ".venv/Scripts/python.exe"
+          & $python -m unittest discover -s tests -v
+          if ($LASTEXITCODE -ne 0) { throw "Backend regression tests failed." }
+
+      - name: Download existing POEM runtime assets
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.POEM_PRIVATE_REPO_TOKEN }}
+        run: |
+          $assetDir = Join-Path $env:RUNNER_TEMP "poem-runtime-assets"
+          New-Item -ItemType Directory -Force -Path $assetDir | Out-Null
+          gh release download v1.1.0-runtime-assets --repo ChanChan-Design/Poem --dir $assetDir
+          if ($LASTEXITCODE -ne 0) { throw "Could not download the pinned POEM runtime-assets release." }
+          $required = @("MicrosoftEdgeWebView2RuntimeInstallerX64.exe","poem-ffmpeg-win64.zip","poem-sagapyaw-models.zip","poem-whisper-small.zip","SHA256SUMS.txt")
+          foreach ($name in $required) {
+            if (-not (Test-Path (Join-Path $assetDir $name))) { throw "Missing runtime asset: $name" }
+          }
+          "ASSET_DIR=$assetDir" | Out-File -FilePath $env:GITHUB_ENV -Append
+
+      - name: Download verified Howard CPU runtime artifact
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $runtimeRoot = Join-Path (Join-Path $env:GITHUB_WORKSPACE "source") "tools/voice_clone_runtime"
+          New-Item -ItemType Directory -Force -Path $runtimeRoot | Out-Null
+          $releaseTag = "poem-voice-clone-runtime-build-16"
+          $ready = $false
+          for ($attempt = 0; $attempt -lt 40; $attempt++) {
+            gh release view $releaseTag --repo $env:GITHUB_REPOSITORY *> $null
+            if ($LASTEXITCODE -eq 0) { $ready = $true; break }
+            Start-Sleep -Seconds 30
+          }
+          if (-not $ready) { throw "Verified Howard runtime release $releaseTag was not published within 20 minutes." }
+          gh release download $releaseTag --repo $env:GITHUB_REPOSITORY --dir $runtimeRoot
+          if ($LASTEXITCODE -ne 0) { throw "Could not download verified Howard runtime release assets." }
+          foreach ($name in @("tts-server.exe","qwen-tts.exe","test-abi-c.exe","poem-source-provenance.json")) {
+            if (-not (Test-Path (Join-Path $runtimeRoot $name))) { throw "Howard runtime artifact is missing $name." }
+          }
+          Get-ChildItem $runtimeRoot -File | Get-FileHash -Algorithm SHA256 | Format-Table -AutoSize
+
+      - name: Verify runtime asset checksums
+        shell: pwsh
+        run: |
+          $expected = @{}
+          Get-Content (Join-Path $env:ASSET_DIR "SHA256SUMS.txt") | ForEach-Object {
+            if ($_ -match '^([A-Fa-f0-9]{64})\s+\*?(.+)$') { $expected[$Matches[2].Trim()] = $Matches[1].ToUpperInvariant() }
+          }
+          foreach ($name in @("MicrosoftEdgeWebView2RuntimeInstallerX64.exe","poem-ffmpeg-win64.zip","poem-sagapyaw-models.zip","poem-whisper-small.zip")) {
+            if (-not $expected.ContainsKey($name)) { throw "No SHA256 entry for $name" }
+            $actual = (Get-FileHash -LiteralPath (Join-Path $env:ASSET_DIR $name) -Algorithm SHA256).Hash.ToUpperInvariant()
+            if ($actual -ne $expected[$name]) { throw "SHA256 verification failed: $name" }
+            Write-Host "Verified $name"
+          }
+
+      - name: Extract runtime assets
+        shell: pwsh
+        run: |
+          $root = $env:GITHUB_WORKSPACE
+          $ffmpeg = Join-Path $root "tools/ffmpeg"
+          $whisper = Join-Path $root "src/backend/models"
+          $sagapyaw = Join-Path $root "src/frontend/public/sagapyaw/models"
+          $webview = Join-Path $root "tools/webview2"
+          New-Item -ItemType Directory -Force -Path $ffmpeg, $whisper, $sagapyaw, $webview | Out-Null
+          Expand-Archive (Join-Path $env:ASSET_DIR "poem-ffmpeg-win64.zip") $ffmpeg -Force
+          Expand-Archive (Join-Path $env:ASSET_DIR "poem-whisper-small.zip") $whisper -Force
+          Expand-Archive (Join-Path $env:ASSET_DIR "poem-sagapyaw-models.zip") $sagapyaw -Force
+          Copy-Item (Join-Path $env:ASSET_DIR "MicrosoftEdgeWebView2RuntimeInstallerX64.exe") (Join-Path $webview "MicrosoftEdgeWebView2RuntimeInstallerX64.exe") -Force
+          $requiredFiles = @("tools/ffmpeg/bin/ffmpeg.exe","tools/ffmpeg/bin/ffprobe.exe","src/backend/models/whisper-small/model.bin","src/frontend/public/sagapyaw/models/htet-myat/encoder.onnx","src/frontend/public/sagapyaw/models/ko-banyar/encoder.onnx","src/frontend/public/sagapyaw/models/shoon/encoder.onnx","src/frontend/public/sagapyaw/models/thazin/encoder.onnx","tools/webview2/MicrosoftEdgeWebView2RuntimeInstallerX64.exe")
+          foreach ($file in $requiredFiles) { if (-not (Test-Path (Join-Path $root $file))) { throw "Required extracted file missing: $file" } }
+
+      - name: Build frontend
+        shell: pwsh
+        working-directory: src/frontend
+        run: |
+          npm ci
+          if ($LASTEXITCODE -ne 0) { throw "npm ci failed." }
+          npm run build
+          if ($LASTEXITCODE -ne 0) { throw "Frontend build failed." }
+
+      - name: Build desktop application with PyInstaller
+        shell: pwsh
+        run: |
+          $python = "src/backend/.venv/Scripts/python.exe"
+          & $python -m PyInstaller --noconfirm --clean --workpath "build/pyinstaller-work-v1.0" --distpath "dist" "build/spec/POEM-installer.spec"
+          if ($LASTEXITCODE -ne 0) { throw "PyInstaller build failed." }
+          if (-not (Test-Path "dist/POEM/POEM.exe")) { throw "PyInstaller did not produce dist/POEM/POEM.exe" }
+
+      - name: Smoke-test packaged POEM backend
+        shell: pwsh
+        run: |
+          $log = Join-Path $env:LOCALAPPDATA "POEM/logs/poem-launcher.log"
+          if (Test-Path $log) { Remove-Item $log -Force }
+          $process = Start-Process -FilePath (Join-Path $env:GITHUB_WORKSPACE "dist/POEM/POEM.exe") -ArgumentList "--smoke-test" -Wait -PassThru
+          if ($process.ExitCode -ne 0) {
+            Write-Host "Packaged backend smoke test failed with exit code $($process.ExitCode)."
+            if (Test-Path $log) { Get-Content $log -Tail 160 } else { Write-Host "POEM launcher log was not created." }
+            throw "Packaged POEM backend failed its headless launch/health smoke test."
+          }
+          Write-Host "Packaged POEM backend launch and local health check passed."
+
+      - name: Assemble versioned installer staging folder
+        shell: pwsh
+        run: |
+          $source = "dist/POEM"
+          $destination = "build/poem-dist-20261218-v1.0/POEM"
+          if (Test-Path "build/poem-dist-20261218-v1.0") { Remove-Item "build/poem-dist-20261218-v1.0" -Recurse -Force }
+          New-Item -ItemType Directory -Force -Path $destination | Out-Null
+          Copy-Item "$source/*" $destination -Recurse -Force
+          if (-not (Test-Path "$destination/POEM.exe")) { throw "Staging folder is missing POEM.exe." }
+
+      - name: Install Inno Setup
+        shell: pwsh
+        run: |
+          choco install innosetup --no-progress -y
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup installation failed." }
+
+      - name: Compile Poem v.c.1 installer
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { throw "Inno Setup compiler not found." }
+          & $iscc "build/installer/POEM-Setup.iss"
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup compilation failed." }
+          $installer = "release/installer-vc1/Poem v.c.1 Setup.exe"
+          if (-not (Test-Path $installer)) { throw "Expected installer was not generated: $installer" }
+          $size = (Get-Item -LiteralPath $installer).Length
+          if ($size -le 0 -or $size -ge 2000000000) { throw "Installer size is invalid or exceeds GitHub release asset limits: $size bytes" }
+          $hash = (Get-FileHash -LiteralPath $installer -Algorithm SHA256).Hash
+          "INSTALLER_SHA256=$hash" | Out-File -FilePath $env:GITHUB_ENV -Append
+          "INSTALLER_SIZE=$size" | Out-File -FilePath $env:GITHUB_ENV -Append
+
+      - name: Install-test final Poem installer
+        shell: pwsh
+        run: |
+          $installer = Join-Path $env:GITHUB_WORKSPACE "release/installer-vc1/Poem v.c.1 Setup.exe"
+          $installDir = Join-Path $env:RUNNER_TEMP "poem-final-install-smoke"
+          $installProcess = Start-Process -FilePath $installer -ArgumentList @("/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART","/DIR=$installDir") -Wait -PassThru
+          if ($installProcess.ExitCode -ne 0) { throw "Silent installation of Poem v.c.1 Setup.exe failed with exit code $($installProcess.ExitCode)." }
+          foreach ($file in @("POEM.exe","_internal/voice_clone_runtime/tts-server.exe","_internal/voice_clone_runtime/poem-source-provenance.json")) {
+            if (-not (Test-Path (Join-Path $installDir $file))) { throw "Installed app is missing $file." }
+          }
+          $appProcess = Start-Process -FilePath (Join-Path $installDir "POEM.exe") -ArgumentList "--smoke-test" -Wait -PassThru
+          if ($appProcess.ExitCode -ne 0) { throw "Installed POEM failed its backend startup/health test with exit code $($appProcess.ExitCode)." }
+          $uninstaller = Join-Path $installDir "unins000.exe"
+          if (-not (Test-Path $uninstaller)) { throw "Installed app uninstaller is missing." }
+          $uninstallProcess = Start-Process -FilePath $uninstaller -ArgumentList @("/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART") -Wait -PassThru
+          if ($uninstallProcess.ExitCode -ne 0) { throw "Silent uninstall smoke test failed with exit code $($uninstallProcess.ExitCode)." }
+          Write-Host "Final installer install, packaged-file verification, backend launch and uninstall passed."
+
+      - name: Publish Poem v.c.1 installer
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $installer = "release/installer-vc1/Poem v.c.1 Setup.exe"
+          if (-not (Test-Path -LiteralPath $installer)) { throw "Final installer file is missing." }
+          gh release upload poem-voice-clone-v1 $installer --repo $env:GITHUB_REPOSITORY
+          if ($LASTEXITCODE -ne 0) { throw "Could not upload Poem v.c.1 Setup.exe to the existing test release." }
+          gh release edit poem-voice-clone-v1 --repo $env:GITHUB_REPOSITORY --title "Poem v.c.1" --notes "Experimental Windows test installer for local Voice Clone. Backend regression, frontend build, packaged smoke test, installation, launch and uninstall checks passed. Voice Clone inference must be tested on the target PC."
