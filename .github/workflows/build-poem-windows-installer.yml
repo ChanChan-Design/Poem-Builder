@@ -1,4 +1,4 @@
-name: Build POEM Windows Installer (Private Source)
+name: Build POEM Windows Installer (Private Source + Voice Clone checks)
 # Public builder: private source is checked out only during this workflow. No source or model files are committed here.
 
 on:
@@ -134,6 +134,14 @@ jobs:
             if ($actual -ne $expected[$name]) { throw "SHA256 verification failed: $name" }
             Write-Host "Verified $name"
           }
+
+      - name: Run Howard model inference in Burmese and English
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $runtimeRoot = Join-Path (Join-Path $env:GITHUB_WORKSPACE "source") "tools/voice_clone_runtime"
+          & .\\docs\\voice-clone-v1\\scripts\\windows\\test-model-inference.ps1 -RuntimeBuildDir $runtimeRoot -RuntimeSourceDir $runtimeRoot
+          Write-Host "Howard Windows runtime passed real Burmese and English synthesis checks."
 
       - name: Extract runtime assets
         shell: pwsh
