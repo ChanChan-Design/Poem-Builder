@@ -1,4 +1,4 @@
-name: Build POEM Windows Installer (Private Source + Voice Clone checks)
+name: Build POEM Windows Installer (Voice Clone Acceptance Retry)
 # Public builder: private source is checked out only during this workflow. No source or model files are committed here.
 
 on:
