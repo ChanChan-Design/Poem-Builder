@@ -3,6 +3,10 @@ name: Build POEM Windows Installer (Private Source)
 
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/build-poem-windows-installer.yml'
 
 permissions:
   contents: read
@@ -95,7 +99,27 @@ jobs:
           foreach ($name in @("tts-server.exe","qwen-tts.exe","test-abi-c.exe","poem-source-provenance.json")) {
             if (-not (Test-Path (Join-Path $runtimeRoot $name))) { throw "Howard runtime artifact is missing $name." }
           }
-          Get-ChildItem $runtimeRoot -File | Get-FileHash -Algorithm SHA256 | Format-Table -AutoSize
+          $expectedHashes = @{
+            "tts-server.exe" = "a357fa6b8dcec8b65c0dd4c4add28382d3c4f99229dfa33dc8144d24a915d7e5"
+            "qwen-tts.exe" = "1990c4e1dd08b718292485c237b385e938bfc5290a6c99fd15c91bdac98f7dc9"
+            "test-abi-c.exe" = "008532b3f1ce471281c84a3c09ed3ca8317453d7e5f2c03bc2d2d75b24d14a79"
+            "poem-source-provenance.json" = "28e8df62c5d68524ab1e94012677c97e1ed0b1a37b9e766ade72a8206a49bfc3"
+          }
+          foreach ($name in $expectedHashes.Keys) {
+            $actual = (Get-FileHash -LiteralPath (Join-Path $runtimeRoot $name) -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($actual -ne $expectedHashes[$name]) { throw "Pinned Howard runtime asset SHA-256 mismatch: $name" }
+            Write-Host "Verified pinned runtime asset $name"
+          }
+          $provenance = Get-Content (Join-Path $runtimeRoot "poem-source-provenance.json") -Raw | ConvertFrom-Json
+          if ($provenance.runtime_commit -ne "2edb35f87b709a070b2d5379f77e5c52a1daa585" -or
+              $provenance.ggml_commit -ne "ef4555b7aede4467a5de803b103615e0a5f30dd8" -or
+              $provenance.model_revision -ne "9d968fe15f3f05a41ca7ad7ad0190b109eda2432" -or
+              $provenance.compatibility_patch_sha256 -notmatch "^[a-f0-9]{64}$" -or
+              @($provenance.compatibility_patch_changed_files).Count -ne 1 -or
+              $provenance.compatibility_patch_changed_files[0] -ne "src/prompt-builder.h") {
+            throw "Howard runtime provenance does not match the pinned source, model, and compatibility patch."
+          }
+          Write-Host "Howard runtime provenance verified."
 
       - name: Verify runtime asset checksums
         shell: pwsh
