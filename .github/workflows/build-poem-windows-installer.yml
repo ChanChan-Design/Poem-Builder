@@ -159,6 +159,18 @@ jobs:
           $requiredFiles = @("tools/ffmpeg/bin/ffmpeg.exe","tools/ffmpeg/bin/ffprobe.exe","src/backend/models/whisper-small/model.bin","src/frontend/public/sagapyaw/models/htet-myat/encoder.onnx","src/frontend/public/sagapyaw/models/ko-banyar/encoder.onnx","src/frontend/public/sagapyaw/models/shoon/encoder.onnx","src/frontend/public/sagapyaw/models/thazin/encoder.onnx","tools/webview2/MicrosoftEdgeWebView2RuntimeInstallerX64.exe")
           foreach ($file in $requiredFiles) { if (-not (Test-Path (Join-Path $root $file))) { throw "Required extracted file missing: $file" } }
 
+      - name: Run real POEM per-recap Howard acceptance
+        shell: pwsh
+        env:
+          POEM_MODEL_STAGING_DIR: ${{ runner.temp }}/poem-howard-model
+          POEM_REFERENCE_WAV: ${{ runner.temp }}/poem-reference.wav
+          POEM_REFERENCE_TEXT: ${{ runner.temp }}/poem-reference.txt
+          POEM_FFMPEG_PATH: ${{ github.workspace }}/source/tools/ffmpeg/bin/ffmpeg.exe
+        run: |
+          $python = "src/backend/.venv/Scripts/python.exe"
+          & $python "src/backend/scripts/voice_clone_recap_acceptance.py"
+          if ($LASTEXITCODE -ne 0) { throw "Real POEM per-recap Howard acceptance failed." }
+
       - name: Build frontend
         shell: pwsh
         working-directory: source/src/frontend
