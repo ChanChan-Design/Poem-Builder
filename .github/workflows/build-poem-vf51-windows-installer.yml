@@ -219,7 +219,7 @@ jobs:
         run: |
           $log = Join-Path $env:LOCALAPPDATA "POEM/logs/poem-launcher.log"
           if (Test-Path $log) { Remove-Item $log -Force }
-          $process = Start-Process -FilePath (Join-Path $env:GITHUB_WORKSPACE "dist/POEM/POEM.exe") -ArgumentList "--smoke-test" -Wait -PassThru
+          $process = Start-Process -FilePath (Join-Path (Join-Path $env:GITHUB_WORKSPACE "source") "dist/POEM/POEM.exe") -ArgumentList "--smoke-test" -Wait -PassThru
           if ($process.ExitCode -ne 0) {
             Write-Host "Packaged backend smoke test failed with exit code $($process.ExitCode)."
             if (Test-Path $log) { Get-Content $log -Tail 160 } else { Write-Host "POEM launcher log was not created." }
