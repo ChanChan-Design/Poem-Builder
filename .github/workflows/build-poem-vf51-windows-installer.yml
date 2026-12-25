@@ -4,6 +4,10 @@ name: Poem V.F5.1 Windows Installer
 
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/build-poem-vf51-windows-installer.yml'
 
 permissions:
   contents: read
