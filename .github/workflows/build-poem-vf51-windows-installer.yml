@@ -81,7 +81,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "A TorchCodec build compatible with the installed PyTorch version could not be installed." }
           & $python -m pip install "torchcodec-ffmpeg==8.1.3"
           if ($LASTEXITCODE -ne 0) { throw "The self-contained TorchCodec FFmpeg runtime could not be installed." }
-          & $python -c "import torch,torchaudio,torchcodec; print('F5 audio stack OK:',torch.__version__,torchaudio.__version__,torchcodec.__file__)"
+          & $python -c "import torchcodec_ffmpeg; torchcodec_ffmpeg.install(); import torch,torchaudio,torchcodec; print('F5 audio stack OK:',torch.__version__,torchaudio.__version__,torchcodec.__file__)"
           if ($LASTEXITCODE -ne 0) { throw "TorchCodec/PyTorch audio stack import validation failed." }
           & $python -m pip freeze | Out-File -FilePath "build/f5-runtime-dependency-freeze.txt" -Encoding utf8
 
