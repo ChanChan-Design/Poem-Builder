@@ -77,6 +77,10 @@ jobs:
           if ($wheelHash -ne "dcf2687d0b5e1b84538dbbea29fe5925268048283547c15873b6b2ede821f8b9") { throw "F5 Myanmar wrapper wheel SHA-256 mismatch." }
           & $python -m pip install $wheel.FullName
           if ($LASTEXITCODE -ne 0) { throw "Pinned F5 worker dependencies failed to install." }
+          & $python -c "import subprocess,sys,torch; v=tuple(int(x) for x in torch.__version__.split('+')[0].split('.')[:2]); versions={(2,5):'0.1',(2,6):'0.2',(2,7):'0.5',(2,8):'0.7',(2,9):'0.9',(2,10):'0.10',(2,11):'1.0'}; candidates=[(k,val) for k,val in versions.items() if v>=k]; version=max(candidates,key=lambda x:x[0])[1] if candidates else None; print('Torch',torch.__version__,'-> TorchCodec',version); sys.exit(2) if version is None else subprocess.check_call([sys.executable,'-m','pip','install','torchcodec=='+version])"
+          if ($LASTEXITCODE -ne 0) { throw "A TorchCodec build compatible with the installed PyTorch version could not be installed." }
+          & $python -c "import torch,torchaudio,torchcodec; print('F5 audio stack OK:',torch.__version__,torchaudio.__version__,torchcodec.__file__)"
+          if ($LASTEXITCODE -ne 0) { throw "TorchCodec/PyTorch audio stack import validation failed." }
           & $python -m pip freeze | Out-File -FilePath "build/f5-runtime-dependency-freeze.txt" -Encoding utf8
 
       - name: Build isolated F5 Windows worker
@@ -87,7 +91,7 @@ jobs:
           if (Test-Path $workerDir) { Remove-Item $workerDir -Recurse -Force }
           New-Item -ItemType Directory -Force -Path $workerDir | Out-Null
           $collectArgs = @()
-          foreach ($module in @("f5_myanmar_tts","f5_tts","torch","torchaudio","vocos","safetensors","huggingface_hub","transformers","cached_path","hydra","omegaconf","x_transformers","ema_pytorch","librosa","soundfile","pydub","torchdiffeq","rjieba","pypinyin")) {
+          foreach ($module in @("f5_myanmar_tts","f5_tts","torch","torchaudio","torchcodec","vocos","safetensors","huggingface_hub","transformers","cached_path","hydra","omegaconf","x_transformers","ema_pytorch","librosa","soundfile","pydub","torchdiffeq","rjieba","pypinyin")) {
             & $python -c "import importlib.util,sys; sys.exit(0 if importlib.util.find_spec('$module') else 1)"
             if ($LASTEXITCODE -eq 0) { $collectArgs += @("--collect-all", $module) }
           }
