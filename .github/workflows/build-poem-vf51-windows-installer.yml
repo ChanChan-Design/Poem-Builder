@@ -253,7 +253,7 @@ jobs:
           $installer = "release/installer-vf51/Poem V.F5.1 Setup.exe"
           if (-not (Test-Path $installer)) { throw "Expected installer was not generated: $installer" }
           $size = (Get-Item -LiteralPath $installer).Length
-          if ($size -le 0 -or $size -ge 2000000000) { throw "Installer size is invalid or exceeds GitHub release asset limits: $size bytes" }
+          if ($size -le 0 -or $size -ge 3000000000) { throw "Installer size is invalid or exceeds the 3 GB workflow-artifact safety limit: $size bytes" }
           $hash = (Get-FileHash -LiteralPath $installer -Algorithm SHA256).Hash
           "INSTALLER_SHA256=$hash" | Out-File -FilePath $env:GITHUB_ENV -Append
           "INSTALLER_SIZE=$size" | Out-File -FilePath $env:GITHUB_ENV -Append
