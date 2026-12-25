@@ -101,10 +101,8 @@ jobs:
           if (-not (Test-Path $worker)) { throw "F5 worker executable was not produced." }
           $workerSize = (Get-Item -LiteralPath $worker).Length
           if ($workerSize -le 100000000) { throw "F5 worker executable is unexpectedly small: $workerSize bytes" }
-          & $worker --smoke
-          if ($LASTEXITCODE -ne 0) { throw "Packaged F5 worker failed its isolated import smoke test." }
           "F5_WORKER_SIZE=$workerSize" | Out-File -FilePath $env:GITHUB_ENV -Append
-          Write-Host "Packaged F5 worker import smoke test passed ($workerSize bytes)."
+          Write-Host "Packaged F5 worker created ($workerSize bytes); runtime smoke test runs after FFmpeg extraction."
 
       - name: Run backend regression tests
         shell: pwsh
@@ -201,6 +199,19 @@ jobs:
           $requiredFiles = @("tools/ffmpeg/bin/ffmpeg.exe","tools/ffmpeg/bin/ffprobe.exe","src/backend/models/whisper-small/model.bin","src/frontend/public/sagapyaw/models/htet-myat/encoder.onnx","src/frontend/public/sagapyaw/models/ko-banyar/encoder.onnx","src/frontend/public/sagapyaw/models/shoon/encoder.onnx","src/frontend/public/sagapyaw/models/thazin/encoder.onnx","tools/webview2/MicrosoftEdgeWebView2RuntimeInstallerX64.exe")
           foreach ($file in $requiredFiles) { if (-not (Test-Path (Join-Path $root $file))) { throw "Required extracted file missing: $file" } }
 
+      - name: Smoke-test packaged F5 worker with bundled FFmpeg
+        shell: pwsh
+        run: |
+          $worker = "tools/f5_runtime/f5-worker.exe"
+          $ffmpegBin = "tools/ffmpeg/bin"
+          if (-not (Test-Path $worker)) { throw "Packaged F5 worker is missing." }
+          if (-not (Test-Path (Join-Path $ffmpegBin "ffmpeg.exe"))) { throw "Bundled FFmpeg executable is missing." }
+          $sharedDlls = @(Get-ChildItem -LiteralPath $ffmpegBin -Filter "avcodec-*.dll" -ErrorAction SilentlyContinue)
+          if ($sharedDlls.Count -eq 0) { throw "Bundled FFmpeg does not contain the shared DLLs required by TorchCodec." }
+          $env:PATH = (Resolve-Path $ffmpegBin).Path + [IO.Path]::PathSeparator + $env:PATH
+          & $worker --smoke
+          if ($LASTEXITCODE -ne 0) { throw "Packaged F5 worker could not decode audio with POEM's bundled FFmpeg DLLs." }
+          Write-Host "Packaged F5 worker TorchCodec audio decode passed with bundled FFmpeg."
       - name: Build frontend
         shell: pwsh
         working-directory: source/src/frontend
