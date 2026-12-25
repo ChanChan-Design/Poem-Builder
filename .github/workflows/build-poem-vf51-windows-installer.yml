@@ -184,7 +184,7 @@ jobs:
       - name: Extract runtime assets
         shell: pwsh
         run: |
-          $root = $env:GITHUB_WORKSPACE
+          $root = Join-Path $env:GITHUB_WORKSPACE "source"
           $ffmpeg = Join-Path $root "tools/ffmpeg"
           $whisper = Join-Path $root "src/backend/models"
           $sagapyaw = Join-Path $root "src/frontend/public/sagapyaw/models"
