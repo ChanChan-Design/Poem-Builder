@@ -149,6 +149,146 @@ jobs:
           $requiredFiles = @("tools/ffmpeg/bin/ffmpeg.exe","tools/ffmpeg/bin/ffprobe.exe","src/backend/models/whisper-small/model.bin","src/frontend/public/sagapyaw/models/htet-myat/encoder.onnx","src/frontend/public/sagapyaw/models/ko-banyar/encoder.onnx","src/frontend/public/sagapyaw/models/shoon/encoder.onnx","src/frontend/public/sagapyaw/models/thazin/encoder.onnx","tools/webview2/MicrosoftEdgeWebView2RuntimeInstallerX64.exe")
           foreach ($file in $requiredFiles) { if (-not (Test-Path (Join-Path $root $file))) { throw "Required extracted file missing: $file" } }
 
+      - name: Stage verified Howard model and reference sample
+        shell: pwsh
+        env:
+          POEM_MODEL_STAGING_DIR: ${{ runner.temp }}/poem-howard-model
+          POEM_REFERENCE_WAV: ${{ runner.temp }}/poem-reference.wav
+          POEM_REFERENCE_TEXT: ${{ runner.temp }}/poem-reference.txt
+        run: |
+          $ErrorActionPreference = "Stop"
+          $ProgressPreference = "SilentlyContinue"
+          $modelRoot = $env:POEM_MODEL_STAGING_DIR
+          New-Item -ItemType Directory -Force -Path $modelRoot | Out-Null
+          $revision = "9d968fe15f3f05a41ca7ad7ad0190b109eda2432"
+          $base = "https://huggingface.co/aungzaythant/Howard-0.6B/resolve/$revision/gguf"
+          Invoke-WebRequest -Uri "$base/SHA256SUMS" -OutFile (Join-Path $modelRoot "SHA256SUMS")
+          $manifest = @{}
+          Get-Content (Join-Path $modelRoot "SHA256SUMS") | ForEach-Object {
+            if ($_ -match '^([A-Fa-f0-9]{64})\s+[* ]?(.+?)\s*        shell: pwsh
+        env:
+          POEM_MODEL_STAGING_DIR: ${{ runner.temp }}/poem-howard-model
+          POEM_REFERENCE_WAV: ${{ runner.temp }}/poem-reference.wav
+          POEM_REFERENCE_TEXT: ${{ runner.temp }}/poem-reference.txt
+          POEM_FFMPEG_PATH: ${{ github.workspace }}/source/tools/ffmpeg/bin/ffmpeg.exe
+        run: |
+          $python = "src/backend/.venv/Scripts/python.exe"
+          & $python "src/backend/scripts/voice_clone_recap_acceptance.py"
+          if ($LASTEXITCODE -ne 0) { throw "Real POEM per-recap Howard acceptance failed." }
+
+      - name: Build frontend
+        shell: pwsh
+        working-directory: source/src/frontend
+        run: |
+          npm ci
+          if ($LASTEXITCODE -ne 0) { throw "npm ci failed." }
+          npm run build
+          if ($LASTEXITCODE -ne 0) { throw "Frontend build failed." }
+
+      - name: Build desktop application with PyInstaller
+        shell: pwsh
+        run: |
+          $python = "src/backend/.venv/Scripts/python.exe"
+          & $python -m PyInstaller --noconfirm --clean --workpath "build/pyinstaller-work-clean" --distpath "dist" "build/spec/POEM-installer.spec"
+          if ($LASTEXITCODE -ne 0) { throw "PyInstaller build failed." }
+          if (-not (Test-Path "dist/POEM/POEM.exe")) { throw "PyInstaller did not produce dist/POEM/POEM.exe" }
+          if (Test-Path "dist/POEM/_internal/f5_runtime") { throw "Removed F5 runtime unexpectedly exists in packaged output." }
+
+      - name: Smoke-test packaged POEM backend
+        shell: pwsh
+        run: |
+          $log = Join-Path $env:LOCALAPPDATA "POEM/logs/poem-launcher.log"
+          if (Test-Path $log) { Remove-Item $log -Force }
+          $process = Start-Process -FilePath (Join-Path (Join-Path $env:GITHUB_WORKSPACE "source") "dist/POEM/POEM.exe") -ArgumentList "--smoke-test" -Wait -PassThru
+          if ($process.ExitCode -ne 0) {
+            Write-Host "Packaged backend smoke test failed with exit code $($process.ExitCode)."
+            if (Test-Path $log) { Get-Content $log -Tail 160 } else { Write-Host "POEM launcher log was not created." }
+            throw "Packaged POEM backend failed its headless launch/health smoke test."
+          }
+          Write-Host "Packaged POEM backend launch and local health check passed."
+
+      - name: Assemble installer staging folder
+        shell: pwsh
+        run: |
+          $source = "dist/POEM"
+          $destination = "build/poem-dist-20261218-v1.0/POEM"
+          if (Test-Path "build/poem-dist-20261218-v1.0") { Remove-Item "build/poem-dist-20261218-v1.0" -Recurse -Force }
+          New-Item -ItemType Directory -Force -Path $destination | Out-Null
+          Copy-Item "$source/*" $destination -Recurse -Force
+          if (-not (Test-Path "$destination/POEM.exe")) { throw "Staging folder is missing POEM.exe." }
+
+      - name: Install Inno Setup
+        shell: pwsh
+        run: |
+          choco install innosetup --no-progress -y
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup installation failed." }
+
+      - name: Compile POEM installer
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { throw "Inno Setup compiler not found." }
+          & $iscc "build/installer/POEM-Setup.iss"
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup compilation failed." }
+          $installer = "release/installer-vf51/Poem V.F5.1 Setup.exe"
+          if (-not (Test-Path $installer)) { throw "Expected installer was not generated: $installer" }
+          $size = (Get-Item -LiteralPath $installer).Length
+          if ($size -le 0 -or $size -ge 3000000000) { throw "Installer size is invalid or exceeds 3 GB: $size bytes" }
+          $hash = (Get-FileHash -LiteralPath $installer -Algorithm SHA256).Hash
+          "INSTALLER_SHA256=$hash" | Out-File -FilePath $env:GITHUB_ENV -Append
+          "INSTALLER_SIZE=$size" | Out-File -FilePath $env:GITHUB_ENV -Append
+
+      - name: Install-test final POEM installer
+        shell: pwsh
+        run: |
+          $installer = Join-Path (Join-Path $env:GITHUB_WORKSPACE "source") "release/installer-vf51/Poem V.F5.1 Setup.exe"
+          $installDir = Join-Path $env:RUNNER_TEMP "poem-clean-final-install-smoke"
+          $installProcess = Start-Process -FilePath $installer -ArgumentList @("/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART","/DIR=$installDir") -Wait -PassThru
+          if ($installProcess.ExitCode -ne 0) { throw "Silent installer execution failed: $($installProcess.ExitCode)." }
+          foreach ($file in @("POEM.exe","_internal/voice_clone_runtime/tts-server.exe","_internal/voice_clone_runtime/poem-source-provenance.json")) {
+            if (-not (Test-Path (Join-Path $installDir $file))) { throw "Installed app is missing $file." }
+          }
+          if (Test-Path (Join-Path $installDir "_internal/f5_runtime")) { throw "F5 runtime unexpectedly present in installed app." }
+          $appProcess = Start-Process -FilePath (Join-Path $installDir "POEM.exe") -ArgumentList "--smoke-test" -Wait -PassThru
+          if ($appProcess.ExitCode -ne 0) { throw "Installed POEM backend smoke test failed: $($appProcess.ExitCode)." }
+          $uninstaller = Join-Path $installDir "unins000.exe"
+          if (-not (Test-Path $uninstaller)) { throw "Installed app uninstaller is missing." }
+          $uninstallProcess = Start-Process -FilePath $uninstaller -ArgumentList @("/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART") -Wait -PassThru
+          if ($uninstallProcess.ExitCode -ne 0) { throw "Silent uninstall smoke test failed: $($uninstallProcess.ExitCode)." }
+          Write-Host "Installer install, packaged-file checks, backend launch and uninstall passed."
+
+      - name: Upload tested Windows installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: POEM-clean-voice-Windows-Installer
+          path: source/release/installer-vf51/Poem V.F5.1 Setup.exe
+          if-no-files-found: error
+          retention-days: 3
+) {
+              $manifest[[System.IO.Path]::GetFileName($Matches[2])] = $Matches[1].ToLowerInvariant()
+            }
+          }
+          $assets = @(
+            @{ Name = "Howard-0.6B-Q4_K_M.gguf"; Bytes = 628905024 },
+            @{ Name = "Howard-12Hz-codec-Q8_0.gguf"; Bytes = 291150624 }
+          )
+          foreach ($asset in $assets) {
+            if (-not $manifest.ContainsKey($asset.Name)) { throw "Pinned Howard manifest missing $($asset.Name)." }
+            $destination = Join-Path $modelRoot $asset.Name
+            Invoke-WebRequest -Uri "$base/$($asset.Name)" -OutFile $destination
+            $item = Get-Item -LiteralPath $destination
+            if ($item.Length -ne $asset.Bytes) { throw "Unexpected model size for $($asset.Name): $($item.Length)." }
+            $hash = (Get-FileHash -LiteralPath $destination -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($hash -ne $manifest[$asset.Name]) { throw "Publisher SHA-256 verification failed for $($asset.Name)." }
+            Write-Host "Verified pinned Howard model asset: $($asset.Name)"
+          }
+          $sampleBase = "https://raw.githubusercontent.com/ServeurpersoCom/qwentts.cpp/2edb35f87b709a070b2d5379f77e5c52a1daa585/examples"
+          Invoke-WebRequest -Uri "$sampleBase/freeman.wav" -OutFile $env:POEM_REFERENCE_WAV
+          Invoke-WebRequest -Uri "$sampleBase/freeman.txt" -OutFile $env:POEM_REFERENCE_TEXT
+          if ((Get-Item $env:POEM_REFERENCE_WAV).Length -lt 1024) { throw "Reference WAV sample is missing or invalid." }
+          if ([string]::IsNullOrWhiteSpace((Get-Content $env:POEM_REFERENCE_TEXT -Raw))) { throw "Reference transcript is empty." }
+          Write-Host "Verified Howard model pair and pinned upstream reference sample."
+          
       - name: Run real POEM per-recap Howard acceptance
         shell: pwsh
         env:
