@@ -41,11 +41,11 @@ jobs:
           $backend = Get-Content "src/backend/app/main.py" -Raw
           $installer = Get-Content "build/installer/POEM-Setup.iss" -Raw
           $html = Get-Content "src/frontend/index.html" -Raw
-          if ($ui -notmatch 'POEM V\.O\.1') { throw "UI version is not POEM V.Q.1." }
-          if ($backend -notmatch 'version="V\.O\.1"') { throw "Backend version is not V.Q.1." }
-          if ($html -notmatch 'POEM V\.O\.1') { throw "Window title is not POEM V.Q.1." }
-          if ($installer -notmatch '#define MyAppVersion "V\.O\.1"') { throw "Installer version is not V.Q.1." }
-          if ($installer -notmatch 'Poem V\.O\.1 Setup') { throw "Installer filename is not V.Q.1." }
+          if ($ui -notmatch 'POEM V\.Q\.1') { throw "UI version is not POEM V.Q.1." }
+          if ($backend -notmatch 'version="V\.Q\.1"') { throw "Backend version is not V.Q.1." }
+          if ($html -notmatch 'POEM V\.Q\.1') { throw "Window title is not POEM V.Q.1." }
+          if ($installer -notmatch '#define MyAppVersion "V\.Q\.1"') { throw "Installer version is not V.Q.1." }
+          if ($installer -notmatch 'Poem V\.Q\.1 Setup') { throw "Installer filename is not V.Q.1." }
           if ($installer -notmatch 'poem-dist-v-q-1') { throw "Installer staging folder is not V.Q.1." }
           if ($installer -notmatch 'installer-vq1') { throw "Installer output folder is not V.Q.1." }
           Write-Host "UI, backend, window title and installer all identify V.Q.1."
