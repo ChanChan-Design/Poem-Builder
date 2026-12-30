@@ -194,7 +194,7 @@ jobs:
       - name: Run real POEM per-recap Howard acceptance
         shell: pwsh
         env:
-          POEM_FFMPEG_PATH: \${{ github.workspace }}/source/tools/ffmpeg/bin/ffmpeg.exe
+          POEM_FFMPEG_PATH: ${{ github.workspace }}/source/tools/ffmpeg/bin/ffmpeg.exe
         run: |
           $python = "src/backend/.venv/Scripts/python.exe"
           & $python "src/backend/scripts/voice_clone_recap_acceptance.py"
