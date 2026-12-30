@@ -151,26 +151,50 @@ jobs:
 
       - name: Stage verified Howard model and reference sample
         shell: pwsh
-        env:
-          POEM_MODEL_STAGING_DIR: ${{ runner.temp }}/poem-howard-model
-          POEM_REFERENCE_WAV: ${{ runner.temp }}/poem-reference.wav
-          POEM_REFERENCE_TEXT: ${{ runner.temp }}/poem-reference.txt
         run: |
           $ErrorActionPreference = "Stop"
           $ProgressPreference = "SilentlyContinue"
-          $modelRoot = $env:POEM_MODEL_STAGING_DIR
+          $modelRoot = Join-Path $env:RUNNER_TEMP "poem-howard-model"
+          $referenceWav = Join-Path $env:RUNNER_TEMP "poem-reference.wav"
+          $referenceText = Join-Path $env:RUNNER_TEMP "poem-reference.txt"
           New-Item -ItemType Directory -Force -Path $modelRoot | Out-Null
           $revision = "9d968fe15f3f05a41ca7ad7ad0190b109eda2432"
           $base = "https://huggingface.co/aungzaythant/Howard-0.6B/resolve/$revision/gguf"
           Invoke-WebRequest -Uri "$base/SHA256SUMS" -OutFile (Join-Path $modelRoot "SHA256SUMS")
           $manifest = @{}
           Get-Content (Join-Path $modelRoot "SHA256SUMS") | ForEach-Object {
-            if ($_ -match '^([A-Fa-f0-9]{64})\s+[* ]?(.+?)\s*        shell: pwsh
+            if ($_ -match '^([A-Fa-f0-9]{64})[ ]+[* ]?(.+?)$') {
+              $manifest[[System.IO.Path]::GetFileName($Matches[2])] = $Matches[1].ToLowerInvariant()
+            }
+          }
+          $assets = @(
+            @{ Name = "Howard-0.6B-Q4_K_M.gguf"; Bytes = 628905024 },
+            @{ Name = "Howard-12Hz-codec-Q8_0.gguf"; Bytes = 291150624 }
+          )
+          foreach ($asset in $assets) {
+            if (-not $manifest.ContainsKey($asset.Name)) { throw "Pinned Howard manifest missing $($asset.Name)." }
+            $destination = Join-Path $modelRoot $asset.Name
+            Invoke-WebRequest -Uri "$base/$($asset.Name)" -OutFile $destination
+            $item = Get-Item -LiteralPath $destination
+            if ($item.Length -ne $asset.Bytes) { throw "Unexpected model size for $($asset.Name): $($item.Length)." }
+            $hash = (Get-FileHash -LiteralPath $destination -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($hash -ne $manifest[$asset.Name]) { throw "Publisher SHA-256 verification failed for $($asset.Name)." }
+            Write-Host "Verified pinned Howard model asset: $($asset.Name)"
+          }
+          $sampleBase = "https://raw.githubusercontent.com/ServeurpersoCom/qwentts.cpp/2edb35f87b709a070b2d5379f77e5c52a1daa585/examples"
+          Invoke-WebRequest -Uri "$sampleBase/freeman.wav" -OutFile $referenceWav
+          Invoke-WebRequest -Uri "$sampleBase/freeman.txt" -OutFile $referenceText
+          if ((Get-Item $referenceWav).Length -lt 1024) { throw "Reference WAV sample is missing or invalid." }
+          if ([string]::IsNullOrWhiteSpace((Get-Content $referenceText -Raw))) { throw "Reference transcript is empty." }
+          "POEM_MODEL_STAGING_DIR=$modelRoot" | Out-File -FilePath $env:GITHUB_ENV -Append
+          "POEM_REFERENCE_WAV=$referenceWav" | Out-File -FilePath $env:GITHUB_ENV -Append
+          "POEM_REFERENCE_TEXT=$referenceText" | Out-File -FilePath $env:GITHUB_ENV -Append
+          Write-Host "Verified Howard model pair and pinned upstream reference sample."
+
+      - name: Run real POEM per-recap Howard acceptance
+        shell: pwsh
         env:
-          POEM_MODEL_STAGING_DIR: ${{ runner.temp }}/poem-howard-model
-          POEM_REFERENCE_WAV: ${{ runner.temp }}/poem-reference.wav
-          POEM_REFERENCE_TEXT: ${{ runner.temp }}/poem-reference.txt
-          POEM_FFMPEG_PATH: ${{ github.workspace }}/source/tools/ffmpeg/bin/ffmpeg.exe
+          POEM_FFMPEG_PATH: \${{ github.workspace }}/source/tools/ffmpeg/bin/ffmpeg.exe
         run: |
           $python = "src/backend/.venv/Scripts/python.exe"
           & $python "src/backend/scripts/voice_clone_recap_acceptance.py"
