@@ -46,6 +46,8 @@ jobs:
           if ($html -notmatch 'POEM V\.O\.1') { throw "Window title is not POEM V.O.1." }
           if ($installer -notmatch '#define MyAppVersion "V\.O\.1"') { throw "Installer version is not V.O.1." }
           if ($installer -notmatch 'Poem V\.O\.1 Setup') { throw "Installer filename is not V.O.1." }
+          if ($installer -notmatch 'poem-dist-v-o-1') { throw "Installer staging folder is not V.O.1." }
+          if ($installer -notmatch 'installer-vo1') { throw "Installer output folder is not V.O.1." }
           Write-Host "UI, backend, window title and installer all identify V.O.1."
 
       - name: Set up Python 3.12
