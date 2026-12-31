@@ -1,6 +1,6 @@
-name: POEM V.Q.1 Windows Installer
+name: POEM 1 Windows Installer
 # Free public GitHub Actions runner. Private source is checked out only during this workflow.
-# The V.Q.1 source removes Howard Voice Clone and retains Edge TTS, Gemini TTS and SagaPyaw.
+# POEM 1 uses 80-segment Story Context and 40-segment Translation targets.
 
 on:
   workflow_dispatch:
@@ -13,12 +13,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: poem-vq1-windows-installer
+  group: poem-1-windows-installer
   cancel-in-progress: true
 
 jobs:
   build-windows-installer:
-    name: Build and test POEM V.Q.1 installer
+    name: Build and test POEM 1 installer
     runs-on: windows-2022
     timeout-minutes: 180
     defaults:
@@ -30,25 +30,25 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: ChanChan-Design/Poem
-          ref: release/V.Q.1
+          ref: release/Poem-1-batch-80-40
           token: ${{ secrets.POEM_PRIVATE_REPO_TOKEN }}
           path: source
 
-      - name: Verify V.Q.1 version consistency
+      - name: Verify POEM 1 version consistency
         shell: pwsh
         run: |
           $ui = Get-Content "src/frontend/src/App.tsx" -Raw
           $backend = Get-Content "src/backend/app/main.py" -Raw
           $installer = Get-Content "build/installer/POEM-Setup.iss" -Raw
           $html = Get-Content "src/frontend/index.html" -Raw
-          if ($ui -notmatch 'POEM V\.Q\.1') { throw "UI version is not POEM V.Q.1." }
-          if ($backend -notmatch 'version="V\.Q\.1"') { throw "Backend version is not V.Q.1." }
-          if ($html -notmatch 'POEM V\.Q\.1') { throw "Window title is not POEM V.Q.1." }
-          if ($installer -notmatch '#define MyAppVersion "V\.Q\.1"') { throw "Installer version is not V.Q.1." }
-          if ($installer -notmatch 'Poem V\.Q\.1 Setup') { throw "Installer filename is not V.Q.1." }
-          if ($installer -notmatch 'poem-dist-v-q-1') { throw "Installer staging folder is not V.Q.1." }
-          if ($installer -notmatch 'installer-vq1') { throw "Installer output folder is not V.Q.1." }
-          Write-Host "UI, backend, window title and installer all identify V.Q.1."
+          if ($ui -notmatch 'POEM 1') { throw "UI version is not POEM 1." }
+          if ($backend -notmatch 'version="1"') { throw "Backend version is not 1." }
+          if ($html -notmatch 'POEM 1') { throw "Window title is not POEM 1." }
+          if ($installer -notmatch '#define MyAppVersion "1"') { throw "Installer version is not 1." }
+          if ($installer -notmatch 'Poem 1 Setup') { throw "Installer filename is not Poem 1." }
+          if ($installer -notmatch 'poem-dist-1') { throw "Installer staging folder is not POEM 1." }
+          if ($installer -notmatch 'installer-poem1') { throw "Installer output folder is not POEM 1." }
+          Write-Host "UI, backend, window title and installer all identify POEM 1."
 
       - name: Set up Python 3.12
         uses: actions/setup-python@v5
@@ -164,8 +164,8 @@ jobs:
         shell: pwsh
         run: |
           $source = "dist/POEM"
-          $destination = "build/poem-dist-v-q-1/POEM"
-          if (Test-Path "build/poem-dist-v-q-1") { Remove-Item "build/poem-dist-v-q-1" -Recurse -Force }
+          $destination = "build/poem-dist-1/POEM"
+          if (Test-Path "build/poem-dist-1") { Remove-Item "build/poem-dist-1" -Recurse -Force }
           New-Item -ItemType Directory -Force -Path $destination | Out-Null
           Copy-Item "$source/*" $destination -Recurse -Force
           if (-not (Test-Path "$destination/POEM.exe")) { throw "Staging folder is missing POEM.exe." }
@@ -183,7 +183,7 @@ jobs:
           if (-not (Test-Path $iscc)) { throw "Inno Setup compiler not found." }
           & $iscc "build/installer/POEM-Setup.iss"
           if ($LASTEXITCODE -ne 0) { throw "Inno Setup compilation failed." }
-          $installer = "release/installer-vq1/Poem V.Q.1 Setup.exe"
+          $installer = "release/installer-poem1/Poem 1 Setup.exe"
           if (-not (Test-Path $installer)) { throw "Expected installer was not generated: $installer" }
           $size = (Get-Item -LiteralPath $installer).Length
           if ($size -le 0 -or $size -ge 3000000000) { throw "Installer size is invalid or exceeds 3 GB: $size bytes" }
@@ -194,7 +194,7 @@ jobs:
       - name: Install-test final POEM installer
         shell: pwsh
         run: |
-          $installer = Join-Path (Join-Path $env:GITHUB_WORKSPACE "source") "release/installer-vq1/Poem V.Q.1 Setup.exe"
+          $installer = Join-Path (Join-Path $env:GITHUB_WORKSPACE "source") "release/installer-poem1/Poem 1 Setup.exe"
           $installDir = Join-Path $env:RUNNER_TEMP "poem-clean-final-install-smoke"
           $installProcess = Start-Process -FilePath $installer -ArgumentList @("/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART","/DIR=$installDir") -Wait -PassThru
           if ($installProcess.ExitCode -ne 0) { throw "Silent installer execution failed: $($installProcess.ExitCode)." }
@@ -214,7 +214,7 @@ jobs:
       - name: Upload tested Windows installer
         uses: actions/upload-artifact@v4
         with:
-          name: POEM-V.Q.1-Windows-Installer
-          path: source/release/installer-vq1/Poem V.Q.1 Setup.exe
+          name: POEM-1-Windows-Installer
+          path: source/release/installer-poem1/Poem 1 Setup.exe
           if-no-files-found: error
           retention-days: 3
