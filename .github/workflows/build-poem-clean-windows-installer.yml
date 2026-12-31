@@ -55,6 +55,8 @@ jobs:
           if ($context -notmatch 'STORY_CONTEXT_MAX_CHARS = 24000') { throw "Story Context character cap is not 24000." }
           if ($context -notmatch 'TRANSLATION_BATCH_MAX_CHARS = 16000') { throw "Translation character cap is not 16000." }
           if ($dialogue -notmatch '"pipeline_version": 11') { throw "Narration checkpoint version is not 11." }
+          if ($context -notmatch 'def story_context_batch_count') { throw "Context batch count helper is missing." }
+          if ($dialogue -notmatch 'context_total_batches = story_context_batch_count\(source_segments\)') { throw "Context progress does not use actual packed batch count." }
           if ($dialogue -notmatch 'max_segments=TRANSLATION_BATCH_MAX_SEGMENTS') { throw "Dialogue route is not wired to the 40-segment target." }
           Write-Host "Batch targets, character limits and checkpoint invalidation verified."
 
