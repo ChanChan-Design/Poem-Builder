@@ -48,7 +48,15 @@ jobs:
           if ($installer -notmatch 'Poem 1 Setup') { throw "Installer filename is not Poem 1." }
           if ($installer -notmatch 'poem-dist-1') { throw "Installer staging folder is not POEM 1." }
           if ($installer -notmatch 'installer-poem1') { throw "Installer output folder is not POEM 1." }
-          Write-Host "UI, backend, window title and installer all identify POEM 1."
+          $context = Get-Content "src/backend/app/services/context_first_translation.py" -Raw
+          $dialogue = Get-Content "src/backend/app/api/routes/dialogue.py" -Raw
+          if ($context -notmatch 'STORY_CONTEXT_BATCH_SIZE = 80') { throw "Story Context target is not 80." }
+          if ($context -notmatch 'TRANSLATION_BATCH_MAX_SEGMENTS = 40') { throw "Translation target is not 40." }
+          if ($context -notmatch 'STORY_CONTEXT_MAX_CHARS = 24000') { throw "Story Context character cap is not 24000." }
+          if ($context -notmatch 'TRANSLATION_BATCH_MAX_CHARS = 16000') { throw "Translation character cap is not 16000." }
+          if ($dialogue -notmatch '"pipeline_version": 11') { throw "Narration checkpoint version is not 11." }
+          if ($dialogue -notmatch 'max_segments=TRANSLATION_BATCH_MAX_SEGMENTS') { throw "Dialogue route is not wired to the 40-segment target." }
+          Write-Host "Batch targets, character limits and checkpoint invalidation verified."
 
       - name: Set up Python 3.12
         uses: actions/setup-python@v5
